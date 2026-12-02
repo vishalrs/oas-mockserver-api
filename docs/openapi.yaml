@@ -1,0 +1,293 @@
+openapi: 3.0.3
+info:
+  title: Mock Server API
+  version: 1.0.0
+  description: API for uploading OpenAPI specifications and listing their operations.
+
+servers:
+  - url: /mockserver-api
+
+paths:
+  /specifications:
+    post:
+      operationId: uploadSpecification
+      summary: Upload an OpenAPI specification
+      description: >
+        Uploads a UTF-8 encoded .yaml or .yml OpenAPI 3 specification.
+        The response name is taken from the specification's info.title.
+        Operations are indexed during upload. External path item references
+        and path items combining a reference with operations are not supported.
+        Each operation must have a unique, non-empty operationId. Header, path
+        and query parameters require a schema with one explicit type. Parameter
+        and schema references used for these parameters must be local component
+        references. Request body and response references must also be local
+        component references. Payload schema references are preserved without
+        fetching external resources.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - file
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: An OpenAPI specification in YAML format.
+      responses:
+        '201':
+          description: The specification was uploaded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Specification'
+        '400':
+          description: The file is missing, invalid, or contains an unsupported path item reference.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '413':
+          description: The upload exceeds the server's configured size limit.
+        '401':
+          description: The bearer token is missing or invalid.
+        '403':
+          description: The bearer token does not have the required scope.
+
+  /specifications/{specificationId}:
+    delete:
+      operationId: deleteSpecification
+      summary: Delete an uploaded specification
+      description: Deletes the specification, its operations, and its stored YAML file.
+      parameters:
+        - name: specificationId
+          in: path
+          required: true
+          description: The ID returned when the specification was uploaded.
+          schema:
+            type: string
+      responses:
+        '204':
+          description: The specification and its operations were deleted.
+        '404':
+          description: No specification was found for the given ID.
+
+  /specifications/{specificationId}/operations:
+    get:
+      operationId: listSpecificationOperations
+      summary: List operations in an uploaded specification
+      description: >
+        Local path item references are supported. External path item references
+        and path items combining a reference with operations are not supported.
+      parameters:
+        - name: specificationId
+          in: path
+          required: true
+          description: The ID returned when the specification was uploaded.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The operations in the specification.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationList'
+        '401':
+          description: The bearer token is missing or invalid.
+        '403':
+          description: The bearer token does not have the required scope.
+        '404':
+          description: No specification was found for the given ID.
+
+  /specifications/{specificationId}/operations/details:
+    get:
+      operationId: getOperationDetails
+      summary: Get the details of an operation
+      parameters:
+        - name: specificationId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: operationId
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The operation, parameters, and request and response payloads.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationDetails'
+        '404':
+          description: The specification or operation was not found.
+
+components:
+  schemas:
+    ValidationError:
+      type: object
+      required:
+        - code
+        - message
+        - details
+      properties:
+        code:
+          type: string
+          description: A stable code identifying the error.
+          example: VALIDATION_ERROR
+        message:
+          type: string
+          description: A human-readable summary of the error.
+          example: The uploaded specification is invalid.
+        details:
+          type: array
+          description: Individual validation issues.
+          items:
+            $ref: '#/components/schemas/ValidationIssue'
+    ValidationIssue:
+      type: object
+      required:
+        - location
+        - message
+      properties:
+        location:
+          type: string
+          description: The request field or path in the uploaded specification that has an issue.
+          example: file.info.title
+        message:
+          type: string
+          description: A human-readable description of the issue.
+          example: Title is required.
+    Specification:
+      type: object
+      required:
+        - id
+        - name
+      properties:
+        id:
+          type: string
+          description: Identifier of the uploaded specification.
+        name:
+          type: string
+          description: Name of the uploaded specification.
+    OperationList:
+      type: array
+      items:
+        $ref: '#/components/schemas/Operation'
+    Operation:
+      type: object
+      required:
+        - operationPath
+        - operationId
+        - method
+      properties:
+        operationPath:
+          type: string
+          description: Path of the operation in the uploaded specification.
+          example: /pets/{petId}
+        operationId:
+          type: string
+          description: Operation ID from the uploaded specification.
+        method:
+          $ref: '#/components/schemas/HttpMethod'
+        summary:
+          type: string
+          description: Summary, if present in the uploaded specification.
+    HttpMethod:
+      type: string
+      description: HTTP method of the operation.
+      enum:
+        - GET
+        - PUT
+        - POST
+        - DELETE
+        - OPTIONS
+        - HEAD
+        - PATCH
+        - TRACE
+      example: GET
+    OperationDetails:
+      allOf:
+        - $ref: '#/components/schemas/Operation'
+        - type: object
+          required:
+            - headers
+            - pathParams
+            - queryParams
+            - requestPayloads
+            - responsePayloads
+          properties:
+            headers:
+              type: array
+              items:
+                $ref: '#/components/schemas/ParameterDetails'
+            pathParams:
+              type: array
+              items:
+                $ref: '#/components/schemas/ParameterDetails'
+            queryParams:
+              type: array
+              items:
+                $ref: '#/components/schemas/ParameterDetails'
+            requestPayloads:
+              type: array
+              description: One entry per request media type with content.
+              items:
+                $ref: '#/components/schemas/PayloadDetails'
+            responsePayloads:
+              type: array
+              description: One entry per response status and media type with content.
+              items:
+                $ref: '#/components/schemas/PayloadDetails'
+    PayloadDetails:
+      type: object
+      required:
+        - statusCode
+        - mediaType
+        - schema
+        - sample
+        - sampleUnavailableReason
+      properties:
+        statusCode:
+          type: string
+          nullable: true
+          description: Response status code, range or default; null for requests.
+        mediaType:
+          type: string
+        schema:
+          type: object
+          nullable: true
+          description: >
+            Schema bundle with the payload schema under schema and original
+            component schemas under components.schemas. Null if no schema exists.
+        sample:
+          nullable: true
+          description: >
+            Schema-derived JSON sample, or null if unavailable. Generation supports
+            typed objects, arrays, primitive types, enums, common string formats,
+            numeric bounds and local schema references. Recursive, composed or
+            other constrained schemas may be unavailable.
+        sampleUnavailableReason:
+          type: string
+          nullable: true
+          description: Reason a sample could not be generated, or null on success.
+    ParameterDetails:
+      type: object
+      required:
+        - name
+        - value
+        - type
+      properties:
+        name:
+          type: string
+        value:
+          nullable: true
+          description: Schema default value, or null when no default is specified.
+        type:
+          type: string
+          description: OpenAPI schema type of the parameter.

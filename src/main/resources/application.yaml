@@ -1,0 +1,23 @@
+spring:
+  application:
+    name: oas-mockserver-api
+  datasource:
+    url: jdbc:h2:mem:mockserver
+    driver-class-name: org.h2.Driver
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${ENTRA_ISSUER_URI}
+          audiences:
+            - ${ENTRA_API_AUDIENCE}
+entra:
+  tenant-id: ${ENTRA_TENANT_ID}
+  client-id: ${ENTRA_CLIENT_ID}
+  client-secret: ${ENTRA_CLIENT_SECRET}
+
+mockserver:
+  storage-directory: ${MOCKSERVER_STORAGE_DIRECTORY:./uploads/specifications}
